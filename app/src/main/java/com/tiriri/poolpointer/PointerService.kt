@@ -13,22 +13,25 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
-import kotlin.math.max
-import kotlin.math.min
+import kotlin.math.atan2
+import kotlin.math.hypot
 
 class PointerService : Service() {
 
     private lateinit var wm: WindowManager
     private var guide: GuideView? = null
     private var panel: LinearLayout? = null
-    private var handle: View? = null
-    private var handleParams: WindowManager.LayoutParams? = null
+    private var startHandle: View? = null
+    private var endHandle: View? = null
 
     private var angle = 0f
     private var length = 520f
     private var visible = true
     private var pointX = 0f
     private var pointY = 0f
+
+    private var startParams: WindowManager.LayoutParams? = null
+    private var endParams: WindowManager.LayoutParams? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -39,7 +42,8 @@ class PointerService : Service() {
 
         showGuide()
         showControls()
-        showHandle()
+        showStartHandle()
+        showEndHandle()
     }
 
     private fun showGuide() {
@@ -76,29 +80,10 @@ class PointerService : Service() {
             })
         }
 
-        addButton("−") {
-            angle -= 2f
-            updateGuide()
-        }
-
-        addButton("+") {
-            angle += 2f
-            updateGuide()
-        }
-
-        addButton("LEN−") {
-            length = max(120f, length - 60f)
-            updateGuide()
-        }
-
-        addButton("LEN+") {
-            length = min(1200f, length + 60f)
-            updateGuide()
-        }
-
         addButton("LINE") {
             visible = !visible
             updateGuide()
+            updateHandlesVisibility()
         }
 
         addButton("X") {
@@ -121,8 +106,8 @@ class PointerService : Service() {
         wm.addView(bar, params)
     }
 
-    private fun showHandle() {
-        val dot = object : View(this) {
+    private fun makeHandle(): View {
+        return object : View(this) {
             private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.rgb(255, 70, 190)
                 style = Paint.Style.FILL
@@ -130,18 +115,13 @@ class PointerService : Service() {
 
             override fun onDraw(canvas: Canvas) {
                 super.onDraw(canvas)
-                canvas.drawCircle(
-                    width / 2f,
-                    height / 2f,
-                    18f,
-                    paint
-                )
+                canvas.drawCircle(width / 2f, height / 2f, 18f, paint)
             }
         }
+    }
 
-        handle = dot
-
-        val params = WindowManager.LayoutParams(
+    private fun makeParams(x: Float, y: Float): WindowManager.LayoutParams {
+        return WindowManager.LayoutParams(
             64,
             64,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -150,22 +130,67 @@ class PointerService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.LEFT
-            x = (pointX - 32).toInt()
-            y = (pointY - 32).toInt()
+            this.x = (x - 32).toInt()
+            this.y = (y - 32).toInt()
         }
+    }
 
-        handleParams = params
+    private fun showStartHandle() {
+        val dot = makeHandle()
+        startHandle = dot
+        val params = makeParams(pointX, pointY)
+        startParams = params
 
         dot.setOnTouchListener { _, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> true
 
                 MotionEvent.ACTION_MOVE -> {
-                    params.x = (event.rawX - 32).toInt()
-                    params.y = (event.rawY - 32).toInt()
+                    pointX = event.rawX
+                    pointY = event.rawY
+                    params.x = (pointX - 32).toInt()
+                    params.y = (pointY - 32).toInt()
+                    wm.updateViewLayout(dot, params)
+                    updateGuide()
+                    updateEndHandle()
+                    true
+                }
 
-                    pointX = params.x + 32f
-                    pointY = params.y + 32f
+                else -> true
+            }
+        }
+
+        wm.addView(dot, params)
+    }
+
+    private fun showEndHandle() {
+        val dot = makeHandle()
+        endHandle = dot
+
+        val endX = pointX + length
+        val endY = pointY
+
+        val params = makeParams(endX, endY)
+        endParams = params
+
+        dot.setOnTouchListener { _, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> true
+
+                MotionEvent.ACTION_MOVE -> {
+                    val endXNow = event.rawX
+                    val endYNow = event.rawY
+
+                    val dx = endXNow - pointX
+                    val dy = endYNow - pointY
+
+                    length = hypot(dx, dy).coerceAtLeast(40f)
+                    angle = Math.toDegrees(
+                        atan2(dy.toDouble(), dx.toDouble())
+                    ).toFloat()
+
+                    params.x = (endXNow - 32).toInt()
+                    params.y = (endYNow - 32).toInt()
 
                     wm.updateViewLayout(dot, params)
                     updateGuide()
@@ -179,8 +204,27 @@ class PointerService : Service() {
         wm.addView(dot, params)
     }
 
+    private fun updateEndHandle() {
+        val params = endParams ?: return
+        val dot = endHandle ?: return
+
+        val radians = Math.toRadians(angle.toDouble())
+        val endX = pointX + kotlin.math.cos(radians).toFloat() * length
+        val endY = pointY + kotlin.math.sin(radians).toFloat() * length
+
+        params.x = (endX - 32).toInt()
+        params.y = (endY - 32).toInt()
+
+        wm.updateViewLayout(dot, params)
+    }
+
     private fun updateGuide() {
         guide?.setGuide(angle, length, visible, pointX, pointY)
+    }
+
+    private fun updateHandlesVisibility() {
+        startHandle?.visibility = if (visible) View.VISIBLE else View.GONE
+        endHandle?.visibility = if (visible) View.VISIBLE else View.GONE
     }
 
     override fun onDestroy() {
@@ -192,7 +236,11 @@ class PointerService : Service() {
             try { wm.removeView(it) } catch (_: Exception) {}
         }
 
-        handle?.let {
+        startHandle?.let {
+            try { wm.removeView(it) } catch (_: Exception) {}
+        }
+
+        endHandle?.let {
             try { wm.removeView(it) } catch (_: Exception) {}
         }
 
