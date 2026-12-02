@@ -198,8 +198,8 @@ class PointerService : Service() {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            y = 40
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+y = 40
         }
 
         wm.addView(bar, params)
