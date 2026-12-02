@@ -8,6 +8,7 @@ import android.graphics.Color
 import android.view.View
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.math.hypot
 
 class GuideView(context: Context) : View(context) {
 
@@ -24,12 +25,22 @@ class GuideView(context: Context) : View(context) {
     private var pointY = 0f
 
     private var bankMode = false
+    private var collisionMode = false
+
     private var objectX = 0f
     private var objectY = 0f
     private var bounceX = 0f
     private var bounceY = 0f
     private var pocketX = 0f
     private var pocketY = 0f
+
+    private var cueX = 0f
+    private var cueY = 0f
+    private var targetX = 0f
+    private var targetY = 0f
+    private var targetPocketX = 0f
+    private var targetPocketY = 0f
+    private var ballRadius = 18f
 
     fun setGuide(
         angle: Float,
@@ -44,6 +55,7 @@ class GuideView(context: Context) : View(context) {
         pointX = x
         pointY = y
         bankMode = false
+        collisionMode = false
         postInvalidate()
     }
 
@@ -57,6 +69,7 @@ class GuideView(context: Context) : View(context) {
         targetY: Float
     ) {
         bankMode = true
+        collisionMode = false
         shown = visible
 
         objectX = startX
@@ -65,6 +78,31 @@ class GuideView(context: Context) : View(context) {
         bounceY = cushionY
         pocketX = targetX
         pocketY = targetY
+
+        postInvalidate()
+    }
+
+    fun setCollisionGuide(
+        visible: Boolean,
+        cueBallX: Float,
+        cueBallY: Float,
+        objectBallX: Float,
+        objectBallY: Float,
+        pocketX: Float,
+        pocketY: Float,
+        radius: Float
+    ) {
+        collisionMode = true
+        bankMode = false
+        shown = visible
+
+        cueX = cueBallX
+        cueY = cueBallY
+        targetX = objectBallX
+        targetY = objectBallY
+        targetPocketX = pocketX
+        targetPocketY = pocketY
+        ballRadius = radius
 
         postInvalidate()
     }
@@ -98,6 +136,57 @@ class GuideView(context: Context) : View(context) {
 
             paint.color = Color.RED
             canvas.drawCircle(pocketX, pocketY, 13f, paint)
+
+            paint.style = Paint.Style.STROKE
+            return
+        }
+
+        if (collisionMode) {
+            val dx = targetPocketX - targetX
+            val dy = targetPocketY - targetY
+            val distance = hypot(dx, dy)
+
+            if (distance < 1f) return
+
+            val ux = dx / distance
+            val uy = dy / distance
+
+            val contactX = targetX - ux * ballRadius
+            val contactY = targetY - uy * ballRadius
+
+            val ghostX = targetX - ux * ballRadius * 2f
+            val ghostY = targetY - uy * ballRadius * 2f
+
+            paint.color = Color.CYAN
+            paint.strokeWidth = 5f
+            canvas.drawLine(
+                targetX, targetY,
+                targetPocketX, targetPocketY, paint
+            )
+
+            paint.color = Color.YELLOW
+            canvas.drawLine(
+                cueX, cueY,
+                ghostX, ghostY, paint
+            )
+
+            paint.style = Paint.Style.STROKE
+            paint.color = Color.GREEN
+            canvas.drawCircle(
+                ghostX, ghostY, ballRadius, paint
+            )
+
+            paint.color = Color.RED
+            canvas.drawCircle(
+                targetX, targetY, ballRadius, paint
+            )
+
+            paint.style = Paint.Style.FILL
+            paint.color = Color.YELLOW
+            canvas.drawCircle(contactX, contactY, 7f, paint)
+
+            paint.color = Color.WHITE
+            canvas.drawCircle(cueX, cueY, 5f, paint)
 
             paint.style = Paint.Style.STROKE
             return
