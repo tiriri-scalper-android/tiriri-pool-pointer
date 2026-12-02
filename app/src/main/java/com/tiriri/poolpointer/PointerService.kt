@@ -189,20 +189,55 @@ class PointerService : Service() {
             stopSelf()
         }
 
-        panel = bar
+        val moveButton = Button(this).apply {
+    text = "MOVE"
+    textSize = 10f
+}
+bar.addView(moveButton, 0)
 
-        val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-y = 40
+panel = bar
+
+val params = WindowManager.LayoutParams(
+    WindowManager.LayoutParams.WRAP_CONTENT,
+    WindowManager.LayoutParams.WRAP_CONTENT,
+    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+    PixelFormat.TRANSLUCENT
+).apply {
+    gravity = Gravity.TOP or Gravity.LEFT
+    x = 20
+    y = 100
+}
+
+var startTouchX = 0f
+var startTouchY = 0f
+var startWindowX = 0
+var startWindowY = 0
+
+moveButton.setOnTouchListener { _, event ->
+    when (event.action) {
+        MotionEvent.ACTION_DOWN -> {
+            startTouchX = event.rawX
+            startTouchY = event.rawY
+            startWindowX = params.x
+            startWindowY = params.y
+            true
         }
 
-        wm.addView(bar, params)
+        MotionEvent.ACTION_MOVE -> {
+            params.x = startWindowX +
+                (event.rawX - startTouchX).toInt()
+            params.y = startWindowY +
+                (event.rawY - startTouchY).toInt()
+            wm.updateViewLayout(bar, params)
+            true
+        }
+
+        else -> true
+    }
+}
+
+wm.addView(bar, params)
     }
 
     private fun addHandle(
