@@ -20,11 +20,21 @@ class GuideView(context: Context) : View(context) {
     private var angleDeg = 0f
     private var lineLength = 520f
     private var shown = true
+    private var pointX = 0f
+    private var pointY = 0f
 
-    fun setGuide(angle: Float, length: Float, visible: Boolean) {
+    fun setGuide(
+        angle: Float,
+        length: Float,
+        visible: Boolean,
+        x: Float,
+        y: Float
+    ) {
         angleDeg = angle
         lineLength = length
         shown = visible
+        pointX = x
+        pointY = y
         postInvalidate()
     }
 
@@ -32,17 +42,20 @@ class GuideView(context: Context) : View(context) {
         super.onDraw(canvas)
         if (!shown) return
 
-        val startX = width * 0.30f
-        val startY = height * 0.67f
+        val startX = pointX
+        val startY = pointY
         val radians = Math.toRadians(angleDeg.toDouble())
+
         val endX = startX + (cos(radians) * lineLength).toFloat()
         val endY = startY + (sin(radians) * lineLength).toFloat()
 
         paint.alpha = 230
         canvas.drawLine(startX, startY, endX, endY, paint)
+
         paint.style = Paint.Style.FILL
         canvas.drawCircle(startX, startY, 8f, paint)
         canvas.drawCircle(endX, endY, 7f, paint)
+
         paint.style = Paint.Style.STROKE
     }
 }
