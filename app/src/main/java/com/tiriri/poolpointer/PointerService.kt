@@ -19,17 +19,18 @@ class PointerService : Service() {
 
     private lateinit var wm: WindowManager
     private lateinit var guide: GuideView
-
     private var panel: LinearLayout? = null
 
     private var visible = true
-    private var bankMode = false
+    private var mode = 0
 
+    // Direct mode
     private var startX = 0f
     private var startY = 0f
     private var endX = 0f
     private var endY = 0f
 
+    // Bank mode
     private var objectX = 0f
     private var objectY = 0f
     private var bounceX = 0f
@@ -37,9 +38,15 @@ class PointerService : Service() {
     private var pocketX = 0f
     private var pocketY = 0f
 
+    // Collision mode
+    private var cueX = 0f
+    private var cueY = 0f
+    private var targetX = 0f
+    private var targetY = 0f
+    private var targetPocketX = 0f
+    private var targetPocketY = 0f
+
     private val handles = mutableListOf<View>()
-    private val handleParams =
-        mutableListOf<WindowManager.LayoutParams>()
 
     override fun onCreate() {
         super.onCreate()
@@ -61,6 +68,13 @@ class PointerService : Service() {
         pocketX = width * 0.80f
         pocketY = height * 0.75f
 
+        cueX = width * 0.20f
+        cueY = height * 0.65f
+        targetX = width * 0.50f
+        targetY = height * 0.45f
+        targetPocketX = width * 0.80f
+        targetPocketY = height * 0.25f
+
         guide = GuideView(this)
 
         val guideParams = WindowManager.LayoutParams(
@@ -77,6 +91,7 @@ class PointerService : Service() {
 
         showControls()
 
+        // Direct mode handles
         addHandle(Color.GREEN, startX, startY) { x, y ->
             startX = x
             startY = y
@@ -89,6 +104,7 @@ class PointerService : Service() {
             updateGuide()
         }
 
+        // Bank mode handles
         addHandle(Color.GREEN, objectX, objectY) { x, y ->
             objectX = x
             objectY = y
@@ -107,6 +123,25 @@ class PointerService : Service() {
             updateGuide()
         }
 
+        // Collision mode handles
+        addHandle(Color.GREEN, cueX, cueY) { x, y ->
+            cueX = x
+            cueY = y
+            updateGuide()
+        }
+
+        addHandle(Color.BLUE, targetX, targetY) { x, y ->
+            targetX = x
+            targetY = y
+            updateGuide()
+        }
+
+        addHandle(Color.RED, targetPocketX, targetPocketY) { x, y ->
+            targetPocketX = x
+            targetPocketY = y
+            updateGuide()
+        }
+
         updateVisibility()
         updateGuide()
     }
@@ -118,39 +153,41 @@ class PointerService : Service() {
             setBackgroundColor(Color.DKGRAY)
         }
 
-        bar.addView(Button(this).apply {
-            text = "DIRECT"
-            setOnClickListener {
-                bankMode = false
-                updateVisibility()
-                updateGuide()
-            }
-        })
+        fun addButton(label: String, action: () -> Unit) {
+            bar.addView(Button(this).apply {
+                text = label
+                textSize = 10f
+                setOnClickListener { action() }
+            })
+        }
 
-        bar.addView(Button(this).apply {
-            text = "BANK"
-            setOnClickListener {
-                bankMode = true
-                updateVisibility()
-                updateGuide()
-            }
-        })
+        addButton("DIRECT") {
+            mode = 0
+            updateVisibility()
+            updateGuide()
+        }
 
-        bar.addView(Button(this).apply {
-            text = "LINE"
-            setOnClickListener {
-                visible = !visible
-                updateVisibility()
-                updateGuide()
-            }
-        })
+        addButton("BANK") {
+            mode = 1
+            updateVisibility()
+            updateGuide()
+        }
 
-        bar.addView(Button(this).apply {
-            text = "X"
-            setOnClickListener {
-                stopSelf()
-            }
-        })
+        addButton("COLLISION") {
+            mode = 2
+            updateVisibility()
+            updateGuide()
+        }
+
+        addButton("LINE") {
+            visible = !visible
+            updateVisibility()
+            updateGuide()
+        }
+
+        addButton("X") {
+            stopSelf()
+        }
 
         panel = bar
 
@@ -229,56 +266,78 @@ class PointerService : Service() {
                     true
                 }
 
-                else -> true
+                else -> false
             }
         }
 
         handles.add(dot)
-        handleParams.add(params)
         wm.addView(dot, params)
     }
 
     private fun updateVisibility() {
         for (i in handles.indices) {
-            val directHandle = i < 2
-            val show = visible &&
-                if (bankMode) !directHandle else directHandle
+            val belongsToMode = when (mode) {
+                0 -> i < 2
+                1 -> i in 2..4
+                else -> i in 5..7
+            }
 
             handles[i].visibility =
-                if (show) View.VISIBLE else View.GONE
+                if (visible && belongsToMode) {
+                    View.VISIBLE
+                } else {
+                    View.GONE
+                }
         }
     }
 
     private fun updateGuide() {
-        if (bankMode) {
-            guide.setBankPath(
-                visible,
-                objectX,
-                objectY,
-                bounceX,
-                bounceY,
-                pocketX,
-                pocketY
-            )
-        } else {
-            val dx = endX - startX
-            val dy = endY - startY
-            val length = kotlin.math.hypot(dx, dy)
+        when (mode) {
+            0 -> {
+                val dx = endX - startX
+                val dy = endY - startY
+                val length = kotlin.math.hypot(dx, dy)
 
-            val angle = Math.toDegrees(
-                kotlin.math.atan2(
-                    dy.toDouble(),
-                    dx.toDouble()
+                val angle = Math.toDegrees(
+                    kotlin.math.atan2(
+                        dy.toDouble(),
+                        dx.toDouble()
+                    )
+                ).toFloat()
+
+                guide.setGuide(
+                    angle,
+                    length,
+                    visible,
+                    startX,
+                    startY
                 )
-            ).toFloat()
+            }
 
-            guide.setGuide(
-                angle,
-                length,
-                visible,
-                startX,
-                startY
-            )
+            1 -> {
+                guide.setBankPath(
+                    visible,
+                    objectX,
+                    objectY,
+                    bounceX,
+                    bounceY,
+                    pocketX,
+                    pocketY
+                )
+            }
+
+            2 -> {
+                guide.setCollisionGuide(
+                    visible,
+                    cueX,
+                    cueY,
+                    targetX,
+                    targetY,
+                    targetPocketX,
+                    targetPocketY,
+                    18f
+                )
+            }
         }
     }
 
