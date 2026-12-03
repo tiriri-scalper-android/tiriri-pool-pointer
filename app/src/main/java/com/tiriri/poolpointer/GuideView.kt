@@ -102,7 +102,7 @@ class GuideView(context: Context) : View(context) {
         targetY = objectBallY
         targetPocketX = pocketX
         targetPocketY = pocketY
-        ballRadius = radius
+        ballRadius = radius.coerceAtLeast(1f)
 
         postInvalidate()
     }
@@ -142,6 +142,7 @@ class GuideView(context: Context) : View(context) {
         }
 
         if (collisionMode) {
+
             val dx = targetPocketX - targetX
             val dy = targetPocketY - targetY
             val distance = hypot(dx, dy)
@@ -151,42 +152,75 @@ class GuideView(context: Context) : View(context) {
             val ux = dx / distance
             val uy = dy / distance
 
-            val contactX = targetX - ux * ballRadius
-            val contactY = targetY - uy * ballRadius
+            // Extend the path beyond the near pocket lip.
+            val clearanceDistance = ballRadius * 1.25f
 
-            val ghostX = targetX - ux * ballRadius * 2f
-            val ghostY = targetY - uy * ballRadius * 2f
+            val entryX =
+                targetPocketX + ux * clearanceDistance
 
+            val entryY =
+                targetPocketY + uy * clearanceDistance
+
+            // Calculate the ghost-ball centre.
+            val ghostX =
+                targetX - ux * ballRadius * 2f
+
+            val ghostY =
+                targetY - uy * ballRadius * 2f
+
+            // Object-ball contact point.
+            val contactX =
+                targetX - ux * ballRadius
+
+            val contactY =
+                targetY - uy * ballRadius
+
+            // Object ball travel line through pocket entry.
             paint.color = Color.CYAN
-            paint.strokeWidth = 5f
+            paint.strokeWidth = 6f
             canvas.drawLine(
                 targetX, targetY,
-                targetPocketX, targetPocketY, paint
+                entryX, entryY, paint
             )
 
+            // Cue ball aiming line.
             paint.color = Color.YELLOW
+            paint.strokeWidth = 5f
             canvas.drawLine(
                 cueX, cueY,
                 ghostX, ghostY, paint
             )
 
+            // Ghost ball.
             paint.style = Paint.Style.STROKE
             paint.color = Color.GREEN
+            paint.strokeWidth = 4f
             canvas.drawCircle(
                 ghostX, ghostY, ballRadius, paint
             )
 
+            // Object ball.
             paint.color = Color.RED
             canvas.drawCircle(
                 targetX, targetY, ballRadius, paint
             )
 
+            // Contact point.
             paint.style = Paint.Style.FILL
             paint.color = Color.YELLOW
-            canvas.drawCircle(contactX, contactY, 7f, paint)
+            canvas.drawCircle(
+                contactX, contactY, 7f, paint
+            )
 
+            // Cue ball centre.
             paint.color = Color.WHITE
             canvas.drawCircle(cueX, cueY, 5f, paint)
+
+            // Pocket marker.
+            paint.color = Color.MAGENTA
+            canvas.drawCircle(
+                targetPocketX, targetPocketY, 8f, paint
+            )
 
             paint.style = Paint.Style.STROKE
             return
