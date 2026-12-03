@@ -238,6 +238,40 @@ moveButton.setOnTouchListener { _, event ->
 }
 
 wm.addView(bar, params)
+val hideButton = Button(this).apply {
+    text = "HIDE"
+    textSize = 12f
+}
+
+bar.addView(hideButton)
+
+hideButton.setOnClickListener {
+    bar.visibility = View.GONE
+}
+
+val reopen = Button(this).apply {
+    text = "T"
+    textSize = 14f
+}
+
+val reopenParams = WindowManager.LayoutParams(
+    60,
+    60,
+    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+    PixelFormat.TRANSLUCENT
+).apply {
+    gravity = Gravity.TOP or Gravity.RIGHT
+    x = 20
+    y = 250
+}
+
+reopen.setOnClickListener {
+    bar.visibility = View.VISIBLE
+}
+
+reopenButton = reopen
+wm.addView(reopen, reopenParams)
 val reopen = Button(this).apply {
     text = "T"
     textSize = 14f
