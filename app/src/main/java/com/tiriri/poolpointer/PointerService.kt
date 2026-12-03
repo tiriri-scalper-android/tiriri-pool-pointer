@@ -236,8 +236,6 @@ moveButton.setOnTouchListener { _, event ->
         else -> true
     }
 }
-
-wm.addView(bar, params)
 val hideButton = Button(this).apply {
     text = "HIDE"
     textSize = 12f
@@ -248,7 +246,7 @@ bar.addView(hideButton)
 hideButton.setOnClickListener {
     bar.visibility = View.GONE
 }
-
+wm.addView(bar, params)
 val reopen = Button(this).apply {
     text = "T"
     textSize = 14f
