@@ -145,8 +145,7 @@ private var reopenButton: View? = null
         updateVisibility()
         updateGuide()
     }
-
-    private fun showControls() {
+private fun showControls() {
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
