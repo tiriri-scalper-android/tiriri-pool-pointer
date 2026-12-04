@@ -1,7 +1,9 @@
+
 package com.tiriri.poolpointer
 
 import android.app.Activity
 import android.content.Intent
+import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
@@ -10,8 +12,11 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.graphics.Color
+import android.widget.Toast
 
 class MainActivity : Activity() {
+
+    private val captureRequest = 1001
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -53,10 +58,14 @@ class MainActivity : Activity() {
             text = "Start Pointer"
             setOnClickListener {
                 if (Settings.canDrawOverlays(this@MainActivity)) {
-                    startService(
-                        Intent(this@MainActivity, PointerService::class.java)
+                    val manager = getSystemService(
+                        MEDIA_PROJECTION_SERVICE
+                    ) as MediaProjectionManager
+
+                    startActivityForResult(
+                        manager.createScreenCaptureIntent(),
+                        captureRequest
                     )
-                    finish()
                 } else {
                     permission.performClick()
                 }
@@ -69,5 +78,35 @@ class MainActivity : Activity() {
         root.addView(start)
 
         setContentView(root)
+    }
+
+    @Deprecated("Deprecated in Android API")
+    override fun onActivityResult(
+        requestCode: Int,
+        resultCode: Int,
+        data: Intent?
+    ) {
+        super.onActivityResult(requestCode, resultCode, data)
+
+        if (requestCode == captureRequest) {
+            if (resultCode == RESULT_OK && data != null) {
+                val serviceIntent = Intent(
+                    this,
+                    PointerService::class.java
+                ).apply {
+                    putExtra("captureResultCode", resultCode)
+                    putExtra("captureData", data)
+                }
+
+                startService(serviceIntent)
+                finish()
+            } else {
+                Toast.makeText(
+                    this,
+                    "Screen capture permission is required",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
     }
 }
