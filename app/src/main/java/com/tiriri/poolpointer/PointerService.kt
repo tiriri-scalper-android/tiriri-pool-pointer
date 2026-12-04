@@ -2,28 +2,57 @@
 package com.tiriri.poolpointer
 
 import android.app.Service
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Context
 import android.content.Intent
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.ImageReader
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
-
+import android.graphics.Bitmap
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import android.util.Log
 class PointerService : Service() {
 
     private lateinit var wm: WindowManager
     private lateinit var guide: GuideView
     private var panel: LinearLayout? = null
-private var reopenButton: View? = null
+    private var reopenButton: View? = null
+
     private var visible = true
     private var mode = 0
 
+    // Screen capture
+    private var mediaProjection: MediaProjection? = null
+    private var virtualDisplay: VirtualDisplay? = null
+    private var imageReader: ImageReader? = null
+
+    private val captureHandler = Handler(Looper.getMainLooper())
+
+    private var detectedPower = -1
+    private var isProcessingImage = false
+private val textRecognizer by lazy {
+    TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+}
     // Direct mode
     private var startX = 0f
     private var startY = 0f
@@ -145,7 +174,188 @@ private var reopenButton: View? = null
         updateVisibility()
         updateGuide()
     }
-private fun showControls() {
+
+    private fun createCaptureNotification(): Notification {
+        val channelId = "tiriri_screen_capture"
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                channelId,
+                "Pool Pointer Screen Reading",
+                NotificationManager.IMPORTANCE_LOW
+            )
+
+            val manager = getSystemService(
+                NotificationManager::class.java
+            )
+
+            manager.createNotificationChannel(channel)
+        }
+
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, channelId)
+                .setContentTitle("Tiriri Pool Pointer")
+                .setContentText("Screen capture is active")
+                .setSmallIcon(android.R.drawable.ic_menu_view)
+                .setOngoing(true)
+                .build()
+        } else {
+            Notification.Builder(this)
+                .setContentTitle("Tiriri Pool Pointer")
+                .setContentText("Screen capture is active")
+                .setSmallIcon(android.R.drawable.ic_menu_view)
+                .build()
+        }
+    }
+
+    override fun onStartCommand(
+        intent: Intent?,
+        flags: Int,
+        startId: Int
+    ): Int {
+
+        startForeground(
+            1,
+            createCaptureNotification()
+        )
+
+        val resultCode = intent?.getIntExtra(
+            "captureResultCode",
+            0
+        ) ?: 0
+
+        @Suppress("DEPRECATION")
+        val captureData = intent?.getParcelableExtra<Intent>(
+            "captureData"
+        )
+
+        if (resultCode != 0 && captureData != null) {
+            startScreenCapture(resultCode, captureData)
+        }
+
+        return START_NOT_STICKY
+    }
+
+    private fun startScreenCapture(
+        resultCode: Int,
+        data: Intent
+    ) {
+        val manager = getSystemService(
+            Context.MEDIA_PROJECTION_SERVICE
+        ) as MediaProjectionManager
+
+        mediaProjection = manager.getMediaProjection(
+            resultCode,
+            data
+        )
+
+        val metrics = resources.displayMetrics
+        val width = metrics.widthPixels
+        val height = metrics.heightPixels
+        val density = metrics.densityDpi
+
+        imageReader = ImageReader.newInstance(
+            width,
+            height,
+            PixelFormat.RGBA_8888,
+            2
+        )
+
+        mediaProjection?.registerCallback(
+            object : MediaProjection.Callback() {
+                override fun onStop() {
+                    virtualDisplay?.release()
+                    virtualDisplay = null
+
+                    imageReader?.close()
+                    imageReader = null
+
+                    mediaProjection = null
+                }
+            },
+            captureHandler
+        )
+
+        virtualDisplay = mediaProjection?.createVirtualDisplay(
+            "TiririPoolCapture",
+            width,
+            height,
+            density,
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+            imageReader?.surface,
+            null,
+            captureHandler
+        )
+        imageReader?.setOnImageAvailableListener({ reader ->
+    val image = reader.acquireLatestImage() ?: return@setOnImageAvailableListener
+
+    if (isProcessingImage) {
+        image.close()
+        return@setOnImageAvailableListener
+    }
+
+    isProcessingImage = true
+
+    try {
+        val plane = image.planes[0]
+        val buffer = plane.buffer
+        val pixelStride = plane.pixelStride
+        val rowStride = plane.rowStride
+        val rowPadding = rowStride - pixelStride * image.width
+        val paddedWidth = image.width + rowPadding / pixelStride
+
+        val bitmap = Bitmap.createBitmap(
+            paddedWidth,
+            image.height,
+            Bitmap.Config.ARGB_8888
+        )
+
+        buffer.rewind()
+        bitmap.copyPixelsFromBuffer(buffer)
+        image.close()
+
+        val left = (imageReader!!.width * 0.04f).toInt()
+        val top = (imageReader!!.height * 0.75f).toInt()
+        val right = (imageReader!!.width * 0.11f).toInt()
+        val bottom = (imageReader!!.height * 0.84f).toInt()
+
+        val crop = Bitmap.createBitmap(
+            bitmap,
+            left,
+            top,
+            right - left,
+            bottom - top
+        )
+
+        bitmap.recycle()
+
+        val input = InputImage.fromBitmap(crop, 0)
+
+        textRecognizer.process(input)
+            .addOnSuccessListener { result ->
+                val match = Regex("\\b(100|[1-9]?\\d)\\b")
+                    .find(result.text)
+
+                if (match != null) {
+                    detectedPower = match.value.toInt()
+                    Log.d("TiririPower", "Power: $detectedPower")
+                }
+            }
+            .addOnCompleteListener {
+                crop.recycle()
+                isProcessingImage = false
+            }
+
+    } catch (e: Exception) {
+        image.close()
+        isProcessingImage = false
+        Log.e("TiririPower", "OCR error", e)
+    }
+
+}, captureHandler)
+    }
+
+    private fun showControls() {
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -189,87 +399,92 @@ private fun showControls() {
         }
 
         val moveButton = Button(this).apply {
-    text = "MOVE"
-    textSize = 10f
-}
-bar.addView(moveButton, 0)
-
-panel = bar
-
-val params = WindowManager.LayoutParams(
-    WindowManager.LayoutParams.WRAP_CONTENT,
-    WindowManager.LayoutParams.WRAP_CONTENT,
-    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-    PixelFormat.TRANSLUCENT
-).apply {
-    gravity = Gravity.TOP or Gravity.LEFT
-    x = 20
-    y = 100
-}
-
-var startTouchX = 0f
-var startTouchY = 0f
-var startWindowX = 0
-var startWindowY = 0
-
-moveButton.setOnTouchListener { _, event ->
-    when (event.action) {
-        MotionEvent.ACTION_DOWN -> {
-            startTouchX = event.rawX
-            startTouchY = event.rawY
-            startWindowX = params.x
-            startWindowY = params.y
-            true
+            text = "MOVE"
+            textSize = 10f
         }
 
-        MotionEvent.ACTION_MOVE -> {
-            params.x = startWindowX +
-                (event.rawX - startTouchX).toInt()
-            params.y = startWindowY +
-                (event.rawY - startTouchY).toInt()
-            wm.updateViewLayout(bar, params)
-            true
+        bar.addView(moveButton, 0)
+
+        panel = bar
+
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.LEFT
+            x = 20
+            y = 100
         }
 
-        else -> true
-    }
-}
-val hideButton = Button(this).apply {
-    text = "HIDE"
-    textSize = 12f
-}
+        var startTouchX = 0f
+        var startTouchY = 0f
+        var startWindowX = 0
+        var startWindowY = 0
 
-bar.addView(hideButton)
+        moveButton.setOnTouchListener { _, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    startTouchX = event.rawX
+                    startTouchY = event.rawY
+                    startWindowX = params.x
+                    startWindowY = params.y
+                    true
+                }
 
-hideButton.setOnClickListener {
-    bar.visibility = View.GONE
-}
-wm.addView(bar, params)
-val reopen = Button(this).apply {
-    text = "T"
-    textSize = 14f
-}
+                MotionEvent.ACTION_MOVE -> {
+                    params.x = startWindowX +
+                        (event.rawX - startTouchX).toInt()
 
-val reopenParams = WindowManager.LayoutParams(
-    60,
-    60,
-    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-    PixelFormat.TRANSLUCENT
-).apply {
-    gravity = Gravity.TOP or Gravity.RIGHT
-    x = 20
-    y = 250
-}
+                    params.y = startWindowY +
+                        (event.rawY - startTouchY).toInt()
 
-reopen.setOnClickListener {
-    bar.visibility = View.VISIBLE
-}
+                    wm.updateViewLayout(bar, params)
+                    true
+                }
 
-reopenButton = reopen
-wm.addView(reopen, reopenParams)
+                else -> true
+            }
+        }
 
+        val hideButton = Button(this).apply {
+            text = "HIDE"
+            textSize = 12f
+        }
+
+        bar.addView(hideButton)
+
+        hideButton.setOnClickListener {
+            bar.visibility = View.GONE
+        }
+
+        wm.addView(bar, params)
+
+        val reopen = Button(this).apply {
+            text = "T"
+            textSize = 14f
+        }
+
+        val reopenParams = WindowManager.LayoutParams(
+            60,
+            60,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.RIGHT
+            x = 20
+            y = 250
+        }
+
+        reopen.setOnClickListener {
+            bar.visibility = View.VISIBLE
+        }
+
+        reopenButton = reopen
+        wm.addView(reopen, reopenParams)
     }
 
     private fun addHandle(
@@ -286,14 +501,18 @@ wm.addView(reopen, reopenParams)
 
             override fun onDraw(canvas: Canvas) {
                 super.onDraw(canvas)
+
                 paint.color = color
+
                 canvas.drawCircle(
                     width / 2f,
                     height / 2f,
                     25f,
                     paint
                 )
+
                 paint.color = Color.WHITE
+
                 canvas.drawCircle(
                     width / 2f,
                     height / 2f,
@@ -410,10 +629,29 @@ wm.addView(reopen, reopenParams)
 
     override fun onDestroy() {
         try {
+            textRecognizer.close()
+            mediaProjection?.stop()
+        } catch (_: Exception) {}
+
+        try {
+            virtualDisplay?.release()
+        } catch (_: Exception) {}
+
+        try {
+            imageReader?.close()
+        } catch (_: Exception) {}
+
+        try {
             wm.removeView(guide)
         } catch (_: Exception) {}
 
         panel?.let {
+            try {
+                wm.removeView(it)
+            } catch (_: Exception) {}
+        }
+
+        reopenButton?.let {
             try {
                 wm.removeView(it)
             } catch (_: Exception) {}
