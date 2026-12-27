@@ -435,13 +435,15 @@ private val textRecognizer by lazy {
         if (visionEnabled && System.currentTimeMillis() - lastVisionTime > 700L) {
             lastVisionTime = System.currentTimeMillis()
             val visionCopy = bitmap.copy(Bitmap.Config.ARGB_8888, false)
+            val frameWidth = visionCopy.width
+            val frameHeight = visionCopy.height
             visionExecutor.execute {
                 try {
                     val result = PoolVision.detect(visionCopy)
                     captureHandler.post {
                         latestVision = result
-                        val scaleX = resources.displayMetrics.widthPixels.toFloat() / visionCopy.width.toFloat()
-                        val scaleY = resources.displayMetrics.heightPixels.toFloat() / visionCopy.height.toFloat()
+                        val scaleX = resources.displayMetrics.widthPixels.toFloat() / frameWidth.toFloat()
+                        val scaleY = resources.displayMetrics.heightPixels.toFloat() / frameHeight.toFloat()
                         visionScaleX = scaleX
                         visionScaleY = scaleY
                         val screenBalls = result?.ballCenters?.map { PointF(it.x * scaleX, it.y * scaleY) } ?: emptyList()
