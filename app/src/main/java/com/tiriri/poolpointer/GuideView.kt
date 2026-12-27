@@ -5,6 +5,8 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Color
+import android.graphics.RectF
+import android.graphics.PointF
 import android.view.View
 import kotlin.math.cos
 import kotlin.math.sin
@@ -41,6 +43,14 @@ class GuideView(context: Context) : View(context) {
     private var targetPocketX = 0f
     private var targetPocketY = 0f
     private var ballRadius = 18f
+    private var detectedTable: RectF? = null
+    private var detectedBalls: List<PointF> = emptyList()
+
+    fun setVisionDebug(table: RectF?, balls: List<PointF>) {
+        detectedTable = table
+        detectedBalls = balls
+        postInvalidate()
+    }
 
     fun setGuide(
         angle: Float,
