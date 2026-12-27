@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - feature/auto-aim-v2
 
 jobs:
   build:
