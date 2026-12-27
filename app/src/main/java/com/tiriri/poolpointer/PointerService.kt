@@ -382,7 +382,7 @@ private val textRecognizer by lazy {
             updateGuide()
         }
 
-        addButton("COLLISION") {
+        addButton("AUTO AIM") {
             mode = 2
             updateVisibility()
             updateGuide()
