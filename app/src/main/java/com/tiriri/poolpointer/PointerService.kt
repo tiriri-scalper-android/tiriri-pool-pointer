@@ -86,6 +86,10 @@ private val textRecognizer by lazy {
     private val calibrationHandles = mutableListOf<View>()
     private var calibrationRect = RectF()
     private var calibratingTable = false
+    private var latestVision: PoolVisionResult? = null
+    private var manualTargetIndex = -1
+    private val targetMarkers = mutableListOf<View>()
+    private var autoShotEnabled = true
 
     private fun loadTableCalibration() {
         val prefs = getSharedPreferences("tiriri_pool", Context.MODE_PRIVATE)
@@ -433,7 +437,15 @@ private val textRecognizer by lazy {
                 try {
                     val result = PoolVision.detect(visionCopy)
                     captureHandler.post {
-                        guide.setVisionDebug(if (!calibrationRect.isEmpty) RectF(calibrationRect) else result?.tableBounds, result?.ballCenters ?: emptyList())
+                        latestVision = result
+                        val scaleX = resources.displayMetrics.widthPixels.toFloat() / visionCopy.width.toFloat()
+                        val scaleY = resources.displayMetrics.heightPixels.toFloat() / visionCopy.height.toFloat()
+                        val screenBalls = result?.ballCenters?.map { PointF(it.x * scaleX, it.y * scaleY) } ?: emptyList()
+                        guide.setVisionDebug(if (!calibrationRect.isEmpty) RectF(calibrationRect) else result?.tableBounds?.let {
+                            RectF(it.left * scaleX, it.top * scaleY, it.right * scaleX, it.bottom * scaleY)
+                        }, screenBalls)
+                        updateTargetMarkers(result, scaleX, scaleY)
+                        if (mode == 2 && autoShotEnabled) updateAutomaticAim()
                     }
                 } catch (e: Exception) {
                     Log.e("TiririVision", "Frame analysis failed", e)
@@ -508,8 +520,16 @@ private val textRecognizer by lazy {
 
         addButton("AUTO AIM") {
             mode = 2
+            autoShotEnabled = true
+            manualTargetIndex = -1
             updateVisibility()
-            updateGuide()
+            updateAutomaticAim()
+        }
+
+        addButton("AUTO") {
+            autoShotEnabled = true
+            manualTargetIndex = -1
+            updateAutomaticAim()
         }
 
         addButton("TABLE") {
@@ -694,6 +714,99 @@ private val textRecognizer by lazy {
         wm.addView(dot, params)
     }
 
+
+    private fun updateTargetMarkers(result: PoolVisionResult?, scaleX: Float, scaleY: Float) {
+        val balls = result?.objectBalls ?: emptyList()
+        while (targetMarkers.size < balls.size) {
+            val index = targetMarkers.size
+            val marker = object : View(this) {
+                private val markerPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+                override fun onDraw(canvas: Canvas) {
+                    super.onDraw(canvas)
+                    markerPaint.style = Paint.Style.STROKE
+                    markerPaint.strokeWidth = 4f
+                    markerPaint.color = if (manualTargetIndex == index) Color.YELLOW else Color.CYAN
+                    canvas.drawCircle(width / 2f, height / 2f, 16f, markerPaint)
+                }
+            }
+            marker.setOnClickListener {
+                manualTargetIndex = index
+                autoShotEnabled = false
+                updateAutomaticAim()
+                targetMarkers.forEach { it.invalidate() }
+            }
+            val lp = WindowManager.LayoutParams(
+                40, 40,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT
+            ).apply { gravity = Gravity.TOP or Gravity.LEFT }
+            wm.addView(marker, lp)
+            targetMarkers.add(marker)
+        }
+        targetMarkers.forEachIndexed { i, marker ->
+            if (i < balls.size) {
+                val center = balls[i].center
+                val lp = marker.layoutParams as WindowManager.LayoutParams
+                lp.x = (center.x * scaleX - 20f).toInt()
+                lp.y = (center.y * scaleY - 20f).toInt()
+                marker.visibility = if (mode == 2) View.VISIBLE else View.GONE
+                wm.updateViewLayout(marker, lp)
+            } else {
+                marker.visibility = View.GONE
+            }
+        }
+    }
+
+    private fun updateAutomaticAim() {
+        val result = latestVision ?: return
+        val cue = result.cueBall ?: return
+        val balls = result.objectBalls
+        if (balls.isEmpty()) return
+        val scaleX = resources.displayMetrics.widthPixels.toFloat() / resources.displayMetrics.widthPixels.toFloat()
+        val scaleY = resources.displayMetrics.heightPixels.toFloat() / resources.displayMetrics.heightPixels.toFloat()
+        val cueScreen = PointF(cue.x, cue.y)
+        val table = if (!calibrationRect.isEmpty) RectF(calibrationRect) else result.tableBounds ?: return
+        val pockets = listOf(
+            PointF(table.left, table.top),
+            PointF((table.left + table.right) / 2f, table.top),
+            PointF(table.right, table.top),
+            PointF(table.left, table.bottom),
+            PointF((table.left + table.right) / 2f, table.bottom),
+            PointF(table.right, table.bottom)
+        )
+        val candidates = balls.mapIndexed { index, ball ->
+            val obj = ball.center
+            val bestPocket = pockets.minByOrNull { p ->
+                kotlin.math.hypot((p.x - obj.x).toDouble(), (p.y - obj.y).toDouble())
+            } ?: pockets.first()
+            val dx = bestPocket.x - obj.x
+            val dy = bestPocket.y - obj.y
+            val distance = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat().coerceAtLeast(1f)
+            val ux = dx / distance
+            val uy = dy / distance
+            val ghost = PointF(obj.x - ux * ball.radius * 2f, obj.y - uy * ball.radius * 2f)
+            val cueDistance = kotlin.math.hypot((ghost.x - cueScreen.x).toDouble(), (ghost.y - cueScreen.y).toDouble()).toFloat()
+            val score = cueDistance + distance + cueDistance * 0.15f
+            Triple(index, bestPocket, score)
+        }
+        val chosen = if (!autoShotEnabled && manualTargetIndex in balls.indices) {
+            candidates.firstOrNull { it.first == manualTargetIndex }
+        } else candidates.minByOrNull { it.third }
+        if (chosen != null) {
+            val target = balls[chosen.first]
+            val scale = if (result.ballRadius > 1f) target.radius / result.ballRadius else 1f
+            val pocket = chosen.second
+            cueX = cueScreen.x
+            cueY = cueScreen.y
+            targetX = target.center.x
+            targetY = target.center.y
+            targetPocketX = pocket.x
+            targetPocketY = pocket.y
+            guide.setCollisionGuide(visible, cueX, cueY, targetX, targetY, targetPocketX, targetPocketY, (target.radius * 1.0f).coerceAtLeast(8f))
+        }
+    }
+
     private fun updateVisibility() {
         for (i in handles.indices) {
             val belongsToMode = when (mode) {
@@ -793,6 +906,7 @@ private val textRecognizer by lazy {
         }
 
         calibrationHandles.forEach { try { wm.removeView(it) } catch (_: Exception) {} }
+        targetMarkers.forEach { try { wm.removeView(it) } catch (_: Exception) {} }
 
         handles.forEach {
             try {
