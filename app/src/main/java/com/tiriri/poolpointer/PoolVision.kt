@@ -58,8 +58,9 @@ object PoolVision {
                 val gray = Mat()
                 try {
                     Imgproc.cvtColor(table, gray, Imgproc.COLOR_RGBA2GRAY)
-                    Imgproc.GaussianBlur(gray, gray, org.opencv.core.Size(7.0, 7.0), 1.5)
-                    Imgproc.HoughCircles(gray, circles, Imgproc.HOUGH_GRADIENT, 1.2, 18.0, 100.0, 17.0, 5, 24)
+                    Imgproc.GaussianBlur(gray, gray, org.opencv.core.Size(9.0, 9.0), 2.0)
+                    val minSeparation = max(26.0, rect.width.toDouble() * 0.035)
+                    Imgproc.HoughCircles(gray, circles, Imgproc.HOUGH_GRADIENT, 1.3, minSeparation, 120.0, 25.0, 7, 20)
 
                     for (i in 0 until circles.cols()) {
                         val c = circles.get(0, i) ?: continue
@@ -85,11 +86,24 @@ object PoolVision {
                 }
             }
 
-            val whiteCandidates = candidates.filter { it.likelyCueBall }
+            // HoughCircles can report several overlapping circles for one ball.
+            // Keep one candidate per physical ball and use a stable screen order.
+            val ordered = candidates.sortedWith(compareBy<BallCandidate> { it.center.y }.thenBy { it.center.x })
+            val filtered = ArrayList<BallCandidate>()
+            for (candidate in ordered) {
+                val duplicate = filtered.any { existing ->
+                    val dx = existing.center.x - candidate.center.x
+                    val dy = existing.center.y - candidate.center.y
+                    val separation = max(18f, min(existing.radius, candidate.radius) * 1.30f)
+                    dx * dx + dy * dy < separation * separation
+                }
+                if (!duplicate) filtered.add(candidate)
+            }
+            val whiteCandidates = filtered.filter { it.likelyCueBall }
             val cue = if (whiteCandidates.size == 1) whiteCandidates.first().center else null
-            val objects = candidates.filterNot { cue != null && it.center == cue }
-            val averageRadius = if (candidates.isEmpty()) 12f else candidates.map { it.radius }.average().toFloat()
-            return PoolVisionResult(bounds, candidates.map { it.center }, cue, objects, averageRadius)
+            val objects = filtered.filterNot { cue != null && it.center == cue }
+            val averageRadius = if (filtered.isEmpty()) 12f else filtered.map { it.radius }.average().toFloat()
+            return PoolVisionResult(bounds, filtered.map { it.center }, cue, objects, averageRadius)
         } finally {
             contours.forEach { it.release() }
             rgba.release()
