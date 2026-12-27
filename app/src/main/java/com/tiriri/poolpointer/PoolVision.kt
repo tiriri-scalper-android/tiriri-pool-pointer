@@ -31,7 +31,7 @@ object PoolVision {
         val circles = Mat()
         try {
             Utils.bitmapToMat(bitmap, rgba)
-            Imgproc.cvtColor(rgba, hsv, Imgproc.COLOR_RGBA2HSV)
+            Imgproc.cvtColor(rgba, hsv, Imgproc.COLOR_RGB2HSV)
             Core.inRange(
                 hsv,
                 Scalar(85.0, 45.0, 25.0),
