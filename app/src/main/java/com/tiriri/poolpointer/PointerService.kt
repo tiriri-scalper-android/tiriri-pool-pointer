@@ -328,6 +328,23 @@ private val textRecognizer by lazy {
         val right = (imageReader!!.width * 0.11f).toInt()
         val bottom = (imageReader!!.height * 0.84f).toInt()
 
+        if (visionEnabled && System.currentTimeMillis() - lastVisionTime > 700L) {
+            lastVisionTime = System.currentTimeMillis()
+            val visionCopy = bitmap.copy(Bitmap.Config.ARGB_8888, false)
+            visionExecutor.execute {
+                try {
+                    val result = PoolVision.detect(visionCopy)
+                    captureHandler.post {
+                        guide.setVisionDebug(result?.tableBounds, result?.ballCenters ?: emptyList())
+                    }
+                } catch (e: Exception) {
+                    Log.e("TiririVision", "Frame analysis failed", e)
+                } finally {
+                    visionCopy.recycle()
+                }
+            }
+        }
+
         val crop = Bitmap.createBitmap(
             bitmap,
             left,
@@ -638,6 +655,7 @@ private val textRecognizer by lazy {
 
     override fun onDestroy() {
         try {
+            visionExecutor.shutdownNow()
             textRecognizer.close()
             mediaProjection?.stop()
         } catch (_: Exception) {}
