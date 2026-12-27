@@ -31,6 +31,10 @@ import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import android.util.Log
+import android.graphics.RectF
+import android.graphics.PointF
+import org.opencv.android.OpenCVLoader
+import java.util.concurrent.Executors
 class PointerService : Service() {
 
     private lateinit var wm: WindowManager
@@ -50,6 +54,9 @@ class PointerService : Service() {
 
     private var detectedPower = -1
     private var isProcessingImage = false
+    private var visionEnabled = false
+    private var lastVisionTime = 0L
+    private val visionExecutor = Executors.newSingleThreadExecutor()
 private val textRecognizer by lazy {
     TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
 }
@@ -81,6 +88,8 @@ private val textRecognizer by lazy {
         super.onCreate()
 
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        visionEnabled = OpenCVLoader.initLocal()
+        Log.d("TiririVision", "OpenCV ready: $visionEnabled")
 
         val width = resources.displayMetrics.widthPixels.toFloat()
         val height = resources.displayMetrics.heightPixels.toFloat()
