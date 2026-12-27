@@ -200,13 +200,42 @@ class GuideView(context: Context) : View(context) {
                 entryX, entryY, paint
             )
 
-            // Cue ball aiming line.
+            // Calculated cue direction: from cue-ball centre to the ghost-ball centre.
+            val aimDx = ghostX - cueX
+            val aimDy = ghostY - cueY
+            val aimLength = hypot(aimDx, aimDy).coerceAtLeast(1f)
+            val aimUx = aimDx / aimLength
+            val aimUy = aimDy / aimLength
+
+            // Automatic virtual aiming arm (cue shaft). It is recalculated from
+            // the detected cue ball and the calculated ghost-ball contact point.
+            val cueTipX = cueX - aimUx * ballRadius * 0.92f
+            val cueTipY = cueY - aimUy * ballRadius * 0.92f
+            val armLength = (ballRadius * 5.5f).coerceAtLeast(55f)
+            val armEndX = cueX - aimUx * armLength
+            val armEndY = cueY - aimUy * armLength
+
+            paint.color = Color.rgb(225, 190, 135)
+            paint.strokeWidth = (ballRadius * 0.48f).coerceIn(5f, 12f)
+            canvas.drawLine(armEndX, armEndY, cueTipX, cueTipY, paint)
+
+            // Dark handle band makes the rear of the virtual cue easier to see.
+            paint.color = Color.rgb(95, 55, 30)
+            paint.strokeWidth = (ballRadius * 0.62f).coerceIn(6f, 14f)
+            val handleStartX = armEndX + aimUx * armLength * 0.12f
+            val handleStartY = armEndY + aimUy * armLength * 0.12f
+            canvas.drawLine(armEndX, armEndY, handleStartX, handleStartY, paint)
+
+            // Fine centre line shows the exact corrected aiming direction.
             paint.color = Color.YELLOW
-            paint.strokeWidth = 5f
-            canvas.drawLine(
-                cueX, cueY,
-                ghostX, ghostY, paint
-            )
+            paint.strokeWidth = 4f
+            canvas.drawLine(cueX, cueY, ghostX, ghostY, paint)
+
+            // Cue tip marker at the calculated contact-side edge of the cue ball.
+            paint.style = Paint.Style.FILL
+            paint.color = Color.WHITE
+            canvas.drawCircle(cueTipX, cueTipY, (ballRadius * 0.22f).coerceAtLeast(3f), paint)
+            paint.style = Paint.Style.STROKE
 
             // Ghost ball.
             paint.style = Paint.Style.STROKE
