@@ -9,8 +9,6 @@ import android.view.View
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.hypot
-import kotlin.math.atan2
-import kotlin.math.PI
 
 class GuideView(context: Context) : View(context) {
 
@@ -109,31 +107,6 @@ class GuideView(context: Context) : View(context) {
         postInvalidate()
     }
 
-    // Draw a route line with a clear direction arrow at its destination.
-    private fun drawArrow(
-        canvas: Canvas,
-        startX: Float,
-        startY: Float,
-        endX: Float,
-        endY: Float,
-        headLength: Float = 22f
-    ) {
-        canvas.drawLine(startX, startY, endX, endY, paint)
-
-        val angle = atan2(
-            (endY - startY).toDouble(),
-            (endX - startX).toDouble()
-        )
-        val spread = 0.55
-        val leftX = endX - (headLength * kotlin.math.cos(angle - spread)).toFloat()
-        val leftY = endY - (headLength * kotlin.math.sin(angle - spread)).toFloat()
-        val rightX = endX - (headLength * kotlin.math.cos(angle + spread)).toFloat()
-        val rightY = endY - (headLength * kotlin.math.sin(angle + spread)).toFloat()
-
-        canvas.drawLine(endX, endY, leftX, leftY, paint)
-        canvas.drawLine(endX, endY, rightX, rightY, paint)
-    }
-
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
 
@@ -205,19 +178,17 @@ class GuideView(context: Context) : View(context) {
             // Object ball travel line through pocket entry.
             paint.color = Color.CYAN
             paint.strokeWidth = 6f
-            drawArrow(
-                canvas,
+            canvas.drawLine(
                 targetX, targetY,
-                entryX, entryY
+                entryX, entryY, paint
             )
 
             // Cue ball aiming line.
             paint.color = Color.YELLOW
             paint.strokeWidth = 5f
-            drawArrow(
-                canvas,
+            canvas.drawLine(
                 cueX, cueY,
-                ghostX, ghostY
+                ghostX, ghostY, paint
             )
 
             // Ghost ball.
