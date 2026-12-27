@@ -76,7 +76,7 @@ object PoolVision {
                         val roi = hsv.submat(Rect(rect.x + x1, rect.y + y1, x2 - x1, y2 - y1))
                         val mean = Core.mean(roi)
                         roi.release()
-                        val likelyCue = mean.\`val\`[1] < 72.0 && mean.\`val\`[2] > 135.0
+                        val likelyCue = mean.`val`[1] < 72.0 && mean.`val`[2] > 135.0
                         candidates.add(BallCandidate(PointF(c[0].toFloat() + rect.x, c[1].toFloat() + rect.y), radius, likelyCue))
                     }
                 } finally {
