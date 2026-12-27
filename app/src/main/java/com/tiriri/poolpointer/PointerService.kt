@@ -90,6 +90,8 @@ private val textRecognizer by lazy {
     private var manualTargetIndex = -1
     private val targetMarkers = mutableListOf<View>()
     private var autoShotEnabled = true
+    private var visionScaleX = 1f
+    private var visionScaleY = 1f
 
     private fun loadTableCalibration() {
         val prefs = getSharedPreferences("tiriri_pool", Context.MODE_PRIVATE)
@@ -440,6 +442,8 @@ private val textRecognizer by lazy {
                         latestVision = result
                         val scaleX = resources.displayMetrics.widthPixels.toFloat() / visionCopy.width.toFloat()
                         val scaleY = resources.displayMetrics.heightPixels.toFloat() / visionCopy.height.toFloat()
+                        visionScaleX = scaleX
+                        visionScaleY = scaleY
                         val screenBalls = result?.ballCenters?.map { PointF(it.x * scaleX, it.y * scaleY) } ?: emptyList()
                         guide.setVisionDebug(if (!calibrationRect.isEmpty) RectF(calibrationRect) else result?.tableBounds?.let {
                             RectF(it.left * scaleX, it.top * scaleY, it.right * scaleX, it.bottom * scaleY)
@@ -763,10 +767,10 @@ private val textRecognizer by lazy {
         val cue = result.cueBall ?: return
         val balls = result.objectBalls
         if (balls.isEmpty()) return
-        val scaleX = resources.displayMetrics.widthPixels.toFloat() / resources.displayMetrics.widthPixels.toFloat()
-        val scaleY = resources.displayMetrics.heightPixels.toFloat() / resources.displayMetrics.heightPixels.toFloat()
-        val cueScreen = PointF(cue.x, cue.y)
-        val table = if (!calibrationRect.isEmpty) RectF(calibrationRect) else result.tableBounds ?: return
+        val cueScreen = PointF(cue.x * visionScaleX, cue.y * visionScaleY)
+        val table = if (!calibrationRect.isEmpty) RectF(calibrationRect) else result.tableBounds?.let {
+            RectF(it.left * visionScaleX, it.top * visionScaleY, it.right * visionScaleX, it.bottom * visionScaleY)
+        } ?: return
         val pockets = listOf(
             PointF(table.left, table.top),
             PointF((table.left + table.right) / 2f, table.top),
@@ -776,7 +780,7 @@ private val textRecognizer by lazy {
             PointF(table.right, table.bottom)
         )
         val candidates = balls.mapIndexed { index, ball ->
-            val obj = ball.center
+            val obj = PointF(ball.center.x * visionScaleX, ball.center.y * visionScaleY)
             val bestPocket = pockets.minByOrNull { p ->
                 kotlin.math.hypot((p.x - obj.x).toDouble(), (p.y - obj.y).toDouble())
             } ?: pockets.first()
@@ -799,8 +803,8 @@ private val textRecognizer by lazy {
             val pocket = chosen.second
             cueX = cueScreen.x
             cueY = cueScreen.y
-            targetX = target.center.x
-            targetY = target.center.y
+            targetX = target.center.x * visionScaleX
+            targetY = target.center.y * visionScaleY
             targetPocketX = pocket.x
             targetPocketY = pocket.y
             guide.setCollisionGuide(visible, cueX, cueY, targetX, targetY, targetPocketX, targetPocketY, (target.radius * 1.0f).coerceAtLeast(8f))
