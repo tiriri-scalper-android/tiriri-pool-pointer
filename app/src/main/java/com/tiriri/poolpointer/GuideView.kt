@@ -122,6 +122,20 @@ class GuideView(context: Context) : View(context) {
 
         if (!shown) return
 
+        // Vision diagnostics: magenta table boundary and white candidate ball centres.
+        detectedTable?.let { bounds ->
+            paint.color = Color.MAGENTA
+            paint.strokeWidth = 4f
+            paint.style = Paint.Style.STROKE
+            canvas.drawRect(bounds, paint)
+        }
+        paint.color = Color.WHITE
+        paint.strokeWidth = 3f
+        paint.style = Paint.Style.STROKE
+        detectedBalls.forEach { centre ->
+            canvas.drawCircle(centre.x, centre.y, 13f, paint)
+        }
+
         if (bankMode) {
             paint.color = Color.YELLOW
             paint.strokeWidth = 6f
