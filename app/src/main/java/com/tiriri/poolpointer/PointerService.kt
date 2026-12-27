@@ -764,11 +764,25 @@ private val textRecognizer by lazy {
         }
     }
 
+    private fun distanceToSegment(point: PointF, a: PointF, b: PointF): Float {
+        val dx = b.x - a.x
+        val dy = b.y - a.y
+        val lengthSquared = dx * dx + dy * dy
+        if (lengthSquared <= 0.001f) {
+            return kotlin.math.hypot((point.x - a.x).toDouble(), (point.y - a.y).toDouble()).toFloat()
+        }
+        val t = (((point.x - a.x) * dx + (point.y - a.y) * dy) / lengthSquared).coerceIn(0f, 1f)
+        val px = a.x + t * dx
+        val py = a.y + t * dy
+        return kotlin.math.hypot((point.x - px).toDouble(), (point.y - py).toDouble()).toFloat()
+    }
+
     private fun updateAutomaticAim() {
         val result = latestVision ?: return
         val cue = result.cueBall ?: return
         val balls = result.objectBalls
         if (balls.isEmpty()) return
+
         val cueScreen = PointF(cue.x * visionScaleX, cue.y * visionScaleY)
         val table = if (!calibrationRect.isEmpty) RectF(calibrationRect) else result.tableBounds?.let {
             RectF(it.left * visionScaleX, it.top * visionScaleY, it.right * visionScaleX, it.bottom * visionScaleY)
@@ -781,37 +795,69 @@ private val textRecognizer by lazy {
             PointF((table.left + table.right) / 2f, table.bottom),
             PointF(table.right, table.bottom)
         )
-        val candidates = balls.mapIndexed { index, ball ->
+
+        data class Shot(val index: Int, val pocket: PointF, val score: Float)
+        val shots = ArrayList<Shot>()
+        val averageScale = (visionScaleX + visionScaleY) / 2f
+
+        balls.forEachIndexed { index, ball ->
             val obj = PointF(ball.center.x * visionScaleX, ball.center.y * visionScaleY)
-            val bestPocket = pockets.minByOrNull { p ->
-                kotlin.math.hypot((p.x - obj.x).toDouble(), (p.y - obj.y).toDouble())
-            } ?: pockets.first()
-            val dx = bestPocket.x - obj.x
-            val dy = bestPocket.y - obj.y
-            val distance = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat().coerceAtLeast(1f)
-            val ux = dx / distance
-            val uy = dy / distance
-            val radiusOnScreen = ball.radius * (visionScaleX + visionScaleY) / 2f
-            val ghost = PointF(obj.x - ux * radiusOnScreen * 2f, obj.y - uy * radiusOnScreen * 2f)
-            val cueDistance = kotlin.math.hypot((ghost.x - cueScreen.x).toDouble(), (ghost.y - cueScreen.y).toDouble()).toFloat()
-            val score = cueDistance + distance + cueDistance * 0.15f
-            Triple(index, bestPocket, score)
+            val radius = (ball.radius * averageScale).coerceAtLeast(5f)
+            pockets.forEach { pocket ->
+                val dx = pocket.x - obj.x
+                val dy = pocket.y - obj.y
+                val objectDistance = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat().coerceAtLeast(1f)
+                val ux = dx / objectDistance
+                val uy = dy / objectDistance
+                val ghost = PointF(obj.x - ux * radius * 2f, obj.y - uy * radius * 2f)
+                val cueDistance = kotlin.math.hypot((ghost.x - cueScreen.x).toDouble(), (ghost.y - cueScreen.y).toDouble()).toFloat()
+                val cueDx = ghost.x - cueScreen.x
+                val cueDy = ghost.y - cueScreen.y
+                val cueLength = kotlin.math.hypot(cueDx.toDouble(), cueDy.toDouble()).toFloat().coerceAtLeast(1f)
+                val alignment = ((cueDx / cueLength) * ux + (cueDy / cueLength) * uy).coerceIn(-1f, 1f)
+                val cutPenalty = (1f - alignment) * 180f
+
+                var blocked = false
+                balls.forEachIndexed { otherIndex, other ->
+                    if (otherIndex != index) {
+                        val blocker = PointF(other.center.x * visionScaleX, other.center.y * visionScaleY)
+                        val clearance = radius * 2.05f
+                        if (distanceToSegment(blocker, cueScreen, ghost) < clearance ||
+                            distanceToSegment(blocker, obj, pocket) < clearance
+                        ) blocked = true
+                    }
+                }
+
+                val margin = radius
+                val ghostInside = ghost.x > table.left + margin &&
+                    ghost.x < table.right - margin &&
+                    ghost.y > table.top + margin &&
+                    ghost.y < table.bottom - margin
+                val blockedPenalty = if (blocked || !ghostInside) 12000f else 0f
+                val score = cueDistance + objectDistance + cutPenalty + blockedPenalty
+                shots.add(Shot(index, pocket, score))
+            }
         }
+
         val chosen = if (!autoShotEnabled && manualTargetIndex in balls.indices) {
-            candidates.firstOrNull { it.first == manualTargetIndex }
-        } else candidates.minByOrNull { it.third }
-        if (chosen != null) {
-            val target = balls[chosen.first]
-            val pocket = chosen.second
-            cueX = cueScreen.x
-            cueY = cueScreen.y
-            targetX = target.center.x * visionScaleX
-            targetY = target.center.y * visionScaleY
-            targetPocketX = pocket.x
-            targetPocketY = pocket.y
-            val radiusOnScreen = target.radius * (visionScaleX + visionScaleY) / 2f
-            guide.setCollisionGuide(visible, cueX, cueY, targetX, targetY, targetPocketX, targetPocketY, radiusOnScreen.coerceAtLeast(8f))
-        }
+            shots.filter { it.index == manualTargetIndex }.minByOrNull { it.score }
+        } else {
+            shots.minByOrNull { it.score }
+        } ?: return
+
+        val target = balls[chosen.index]
+        val pocket = chosen.pocket
+        cueX = cueScreen.x
+        cueY = cueScreen.y
+        targetX = target.center.x * visionScaleX
+        targetY = target.center.y * visionScaleY
+        targetPocketX = pocket.x
+        targetPocketY = pocket.y
+        val radiusOnScreen = target.radius * averageScale
+        guide.setCollisionGuide(
+            visible, cueX, cueY, targetX, targetY,
+            targetPocketX, targetPocketY, radiusOnScreen.coerceAtLeast(8f)
+        )
     }
 
     private fun updateVisibility() {
@@ -819,7 +865,7 @@ private val textRecognizer by lazy {
             val belongsToMode = when (mode) {
                 0 -> i < 2
                 1 -> i in 2..4
-                else -> i in 5..7
+                else -> false
             }
 
             handles[i].visibility =
