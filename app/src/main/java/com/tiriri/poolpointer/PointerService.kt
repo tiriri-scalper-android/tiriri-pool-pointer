@@ -83,11 +83,109 @@ private val textRecognizer by lazy {
     private var targetPocketY = 0f
 
     private val handles = mutableListOf<View>()
+    private val calibrationHandles = mutableListOf<View>()
+    private var calibrationRect = RectF()
+    private var calibratingTable = false
+
+    private fun loadTableCalibration() {
+        val prefs = getSharedPreferences("tiriri_pool", Context.MODE_PRIVATE)
+        if (prefs.getBoolean("table_calibrated", false)) {
+            calibrationRect = RectF(
+                prefs.getFloat("left", 0f), prefs.getFloat("top", 0f),
+                prefs.getFloat("right", 0f), prefs.getFloat("bottom", 0f)
+            )
+        }
+    }
+
+    private fun saveTableCalibration() {
+        getSharedPreferences("tiriri_pool", Context.MODE_PRIVATE).edit()
+            .putBoolean("table_calibrated", true)
+            .putFloat("left", calibrationRect.left)
+            .putFloat("top", calibrationRect.top)
+            .putFloat("right", calibrationRect.right)
+            .putFloat("bottom", calibrationRect.bottom)
+            .apply()
+        calibratingTable = false
+        calibrationHandles.forEach { it.visibility = View.GONE }
+        guide.setVisionDebug(RectF(calibrationRect), emptyList())
+    }
+
+    private fun showTableCalibration() {
+        if (calibrationRect.isEmpty) {
+            val w = resources.displayMetrics.widthPixels.toFloat()
+            val h = resources.displayMetrics.heightPixels.toFloat()
+            calibrationRect = RectF(w * 0.08f, h * 0.18f, w * 0.92f, h * 0.88f)
+        }
+        calibratingTable = true
+        if (calibrationHandles.isEmpty()) {
+            val colors = listOf(Color.CYAN, Color.CYAN, Color.CYAN, Color.CYAN)
+            repeat(4) { index ->
+                val dot = View(this).apply {
+                    setBackgroundColor(colors[index])
+                    setOnTouchListener { view, event ->
+                        when (event.action) {
+                            MotionEvent.ACTION_DOWN -> true
+                            MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {
+                                val x = event.rawX
+                                val y = event.rawY
+                                when (index) {
+                                    0 -> { calibrationRect.left = x; calibrationRect.top = y }
+                                    1 -> { calibrationRect.right = x; calibrationRect.top = y }
+                                    2 -> { calibrationRect.right = x; calibrationRect.bottom = y }
+                                    3 -> { calibrationRect.left = x; calibrationRect.bottom = y }
+                                }
+                                normalizeCalibrationRect()
+                                positionCalibrationHandles()
+                                guide.setVisionDebug(RectF(calibrationRect), emptyList())
+                                true
+                            }
+                            else -> false
+                        }
+                    }
+                }
+                val lp = WindowManager.LayoutParams(
+                    48, 48,
+                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                    PixelFormat.TRANSLUCENT
+                ).apply { gravity = Gravity.TOP or Gravity.LEFT }
+                wm.addView(dot, lp)
+                calibrationHandles.add(dot)
+            }
+        }
+        calibrationHandles.forEach { it.visibility = View.VISIBLE }
+        positionCalibrationHandles()
+        guide.setVisionDebug(RectF(calibrationRect), emptyList())
+    }
+
+    private fun normalizeCalibrationRect() {
+        val l = minOf(calibrationRect.left, calibrationRect.right)
+        val r = maxOf(calibrationRect.left, calibrationRect.right)
+        val t = minOf(calibrationRect.top, calibrationRect.bottom)
+        val b = maxOf(calibrationRect.top, calibrationRect.bottom)
+        calibrationRect.set(l, t, r, b)
+    }
+
+    private fun positionCalibrationHandles() {
+        val points = listOf(
+            Pair(calibrationRect.left, calibrationRect.top),
+            Pair(calibrationRect.right, calibrationRect.top),
+            Pair(calibrationRect.right, calibrationRect.bottom),
+            Pair(calibrationRect.left, calibrationRect.bottom)
+        )
+        calibrationHandles.forEachIndexed { i, view ->
+            val lp = view.layoutParams as WindowManager.LayoutParams
+            lp.x = (points[i].first - 24f).toInt()
+            lp.y = (points[i].second - 24f).toInt()
+            wm.updateViewLayout(view, lp)
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
 
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        loadTableCalibration()
         visionEnabled = OpenCVLoader.initLocal()
         Log.d("TiririVision", "OpenCV ready: $visionEnabled")
 
@@ -335,7 +433,7 @@ private val textRecognizer by lazy {
                 try {
                     val result = PoolVision.detect(visionCopy)
                     captureHandler.post {
-                        guide.setVisionDebug(result?.tableBounds, result?.ballCenters ?: emptyList())
+                        guide.setVisionDebug(if (!calibrationRect.isEmpty) RectF(calibrationRect) else result?.tableBounds, result?.ballCenters ?: emptyList())
                     }
                 } catch (e: Exception) {
                     Log.e("TiririVision", "Frame analysis failed", e)
@@ -412,6 +510,16 @@ private val textRecognizer by lazy {
             mode = 2
             updateVisibility()
             updateGuide()
+        }
+
+        addButton("TABLE") {
+            showTableCalibration()
+        }
+
+        addButton("SAVE") {
+            if (calibratingTable && calibrationRect.width() > 100f && calibrationRect.height() > 100f) {
+                saveTableCalibration()
+            }
         }
 
         addButton("LINE") {
@@ -683,6 +791,8 @@ private val textRecognizer by lazy {
                 wm.removeView(it)
             } catch (_: Exception) {}
         }
+
+        calibrationHandles.forEach { try { wm.removeView(it) } catch (_: Exception) {} }
 
         handles.forEach {
             try {
