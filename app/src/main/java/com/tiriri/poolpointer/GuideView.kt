@@ -129,13 +129,6 @@ class GuideView(context: Context) : View(context) {
             paint.style = Paint.Style.STROKE
             canvas.drawRect(bounds, paint)
         }
-        paint.color = Color.WHITE
-        paint.strokeWidth = 3f
-        paint.style = Paint.Style.STROKE
-        detectedBalls.forEach { centre ->
-            canvas.drawCircle(centre.x, centre.y, 13f, paint)
-        }
-
         if (bankMode) {
             paint.color = Color.YELLOW
             paint.strokeWidth = 6f
