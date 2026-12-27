@@ -789,7 +789,8 @@ private val textRecognizer by lazy {
             val distance = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat().coerceAtLeast(1f)
             val ux = dx / distance
             val uy = dy / distance
-            val ghost = PointF(obj.x - ux * ball.radius * 2f, obj.y - uy * ball.radius * 2f)
+            val radiusOnScreen = ball.radius * (visionScaleX + visionScaleY) / 2f
+            val ghost = PointF(obj.x - ux * radiusOnScreen * 2f, obj.y - uy * radiusOnScreen * 2f)
             val cueDistance = kotlin.math.hypot((ghost.x - cueScreen.x).toDouble(), (ghost.y - cueScreen.y).toDouble()).toFloat()
             val score = cueDistance + distance + cueDistance * 0.15f
             Triple(index, bestPocket, score)
@@ -799,7 +800,6 @@ private val textRecognizer by lazy {
         } else candidates.minByOrNull { it.third }
         if (chosen != null) {
             val target = balls[chosen.first]
-            val scale = if (result.ballRadius > 1f) target.radius / result.ballRadius else 1f
             val pocket = chosen.second
             cueX = cueScreen.x
             cueY = cueScreen.y
@@ -807,7 +807,8 @@ private val textRecognizer by lazy {
             targetY = target.center.y * visionScaleY
             targetPocketX = pocket.x
             targetPocketY = pocket.y
-            guide.setCollisionGuide(visible, cueX, cueY, targetX, targetY, targetPocketX, targetPocketY, (target.radius * 1.0f).coerceAtLeast(8f))
+            val radiusOnScreen = target.radius * (visionScaleX + visionScaleY) / 2f
+            guide.setCollisionGuide(visible, cueX, cueY, targetX, targetY, targetPocketX, targetPocketY, radiusOnScreen.coerceAtLeast(8f))
         }
     }
 
